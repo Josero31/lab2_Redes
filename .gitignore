@@ -1,0 +1,27 @@
+# ---------- C++ (emisor) ----------
+emisor/build/
+emisor/emisor
+*.o
+*.obj
+*.exe
+*.out
+*.d
+
+# ---------- Python (receptor) ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# ---------- Reporte / graficas ----------
+docs/*.aux
+docs/*.log
+docs/*.synctex.gz
+
+# ---------- Editores / SO ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
