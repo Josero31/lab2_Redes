@@ -28,7 +28,8 @@ Solicitud solicitar_mensaje() {
     }
 
     // La tasa se pide desde ya porque el enunciado indica que debe solicitarse
-    // al momento de enviar. En la Fase 1 se deja en 0 (canal limpio).
+    // al momento de enviar. Es la probabilidad de bit-flip que aplica la
+    // capa de Ruido a cada bit de la trama (0 = canal ideal).
     std::string tasa = leer_linea(
         "Tasa de error, errores por bit transmitido, ej. 0.01 (0): ");
     s.tasa_error = tasa.empty() ? 0.0 : std::stod(tasa);

@@ -5,18 +5,24 @@
  * Flujo por capas:
  *   APLICACION  -> solicitar_mensaje
  *   PRESENTACION-> codificar_mensaje   (ASCII -> binario)
- *   ENLACE      -> calcular_integridad (Hamming en la Fase 1)
- *   RUIDO       -> aplicar_ruido       (paso directo en la Fase 1)
- *   TRANSMISION -> enviar_informacion  (impresion en pantalla en la Fase 1)
+ *   ENLACE      -> calcular_integridad (Hamming o CRC-32)
+ *   RUIDO       -> aplicar_ruido       (bit-flip probabilistico) [+ forzar_errores]
+ *   TRANSMISION -> enviar_informacion  (socket TCP cliente)
+ *
+ * El receptor (Python) debe estar escuchando ANTES de correr el emisor:
+ *   cd receptor && python3 main.py --continuo
  *
  * Modo interactivo:
  *   ./emisor
  * Modo no interactivo (util para scripts y pruebas):
  *   ./emisor --texto "Hola" --algoritmo hamming --bloque 8 --tasa 0
- * Modo silencioso (solo imprime la trama, ideal para tuberias):
- *   ./emisor --texto "Hola" --solo-trama
+ * Con ruido probabilistico:
+ *   ./emisor --texto "Hola" --algoritmo crc32 --tasa 0.05
+ * Con errores forzados en posiciones exactas (reproducible, para demos):
+ *   ./emisor --texto "Hola" --algoritmo hamming --forzar-errores "5"
  */
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -34,6 +40,17 @@ struct Opciones {
     aplicacion::Solicitud solicitud;
 };
 
+// Convierte "3,5,12" en {3, 5, 12}.
+std::vector<int> parsear_lista_enteros(const std::string& csv) {
+    std::vector<int> valores;
+    std::stringstream ss(csv);
+    std::string token;
+    while (std::getline(ss, token, ',')) {
+        if (!token.empty()) valores.push_back(std::stoi(token));
+    }
+    return valores;
+}
+
 Opciones parsear_argumentos(int argc, char** argv) {
     Opciones op;
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -49,11 +66,18 @@ Opciones parsear_argumentos(int argc, char** argv) {
             op.solicitud.tam_bloque = std::stoi(args[++i]);
         } else if (a == "--tasa" && i + 1 < args.size()) {
             op.solicitud.tasa_error = std::stod(args[++i]);
+        } else if (a == "--host" && i + 1 < args.size()) {
+            op.solicitud.host = args[++i];
+        } else if (a == "--puerto" && i + 1 < args.size()) {
+            op.solicitud.puerto = std::stoi(args[++i]);
+        } else if (a == "--forzar-errores" && i + 1 < args.size()) {
+            op.solicitud.forzar_errores = parsear_lista_enteros(args[++i]);
         } else if (a == "--solo-trama") {
             op.solo_trama = true;
         } else if (a == "--ayuda" || a == "-h") {
             std::cout << "Uso: emisor [--texto T] [--algoritmo hamming|crc32]"
-                      << " [--bloque N] [--tasa P] [--solo-trama]\n";
+                      << " [--bloque N] [--tasa P] [--host H] [--puerto N]"
+                      << " [--forzar-errores \"3,5\"] [--solo-trama]\n";
             std::exit(0);
         }
     }
@@ -84,10 +108,11 @@ int main(int argc, char** argv) {
             enlace::calcular_integridad(bits, s.algoritmo, s.tam_bloque);
 
         // ---------- CAPA DE RUIDO ----------
-        const std::string trama_ruido =
-            ruido::aplicar_ruido(trama, s.tasa_error);
+        std::string trama_ruido = ruido::aplicar_ruido(trama, s.tasa_error);
+        if (!s.forzar_errores.empty()) {
+            trama_ruido = ruido::forzar_errores(trama_ruido, s.forzar_errores);
+        }
 
-        // ---------- CAPA DE TRANSMISION ----------
         if (!op.solo_trama) {
             std::cout << "\n=================== EMISOR ===================\n";
             std::cout << "Mensaje            : " << s.texto << "\n";
@@ -104,10 +129,22 @@ int main(int argc, char** argv) {
                       << " bits ("
                       << (100.0 * (trama.size() - bits.size()) / bits.size())
                       << "%)\n";
-            std::cout << "----------- TRAMA ENVIADA AL MEDIO -----------\n";
+            if (trama_ruido != trama) {
+                std::cout << "Trama con ruido    : " << trama_ruido << "\n";
+            }
+            std::cout << "Destino            : " << s.host << ":" << s.puerto
+                      << "\n";
+            std::cout << "----------- ENVIANDO TRAMA POR SOCKET -----------\n";
         }
 
-        transmision::enviar_informacion(trama_ruido);
+        // ---------- CAPA DE TRANSMISION ----------
+        transmision::enviar_informacion(trama_ruido, s.host, s.puerto,
+                                        s.algoritmo, s.tam_bloque,
+                                        s.tasa_error);
+
+        if (!op.solo_trama) {
+            std::cout << "Trama enviada correctamente.\n";
+        }
         return 0;
 
     } catch (const std::exception& e) {
