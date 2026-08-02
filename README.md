@@ -14,10 +14,10 @@ no confiable, con algoritmos de detección y corrección de errores.
 
 ## Integrantes
 
-| Nombre | Carné | Algoritmo | Fase |
-|---|---|---|---|
-| *(Persona 1)* | | Código de Hamming (corrección) | Fase 1 — base |
-| *(Persona 2)* | | CRC-32 (detección) | Fase 2 — ruido, sockets, pruebas |
+| Nombre | Algoritmo | Fase |
+|---|---|---|
+| Angel Merida | Código de Hamming (corrección) | Fase 1 — base |
+| Jose Sanchez | CRC-32 (detección) | Fase 2 — ruido, sockets, pruebas |
 
 ## Estado del proyecto
 
@@ -27,10 +27,10 @@ no confiable, con algoritmos de detección y corrección de errores.
 - [x] Capa de Enlace + Código de Hamming (emisor y receptor)
 - [x] Pruebas unitarias de Hamming
 - [x] Prueba end-to-end manual (0, 1 y 2+ errores)
-- [ ] Segundo algoritmo: CRC-32 *(Persona 2)*
-- [ ] Capa de Ruido con probabilidad configurable *(Persona 2)*
-- [ ] Capa de Transmisión con sockets *(Persona 2)*
-- [ ] Gráficas y reporte final *(Persona 2)*
+- [x] Segundo algoritmo: CRC-32 *(Persona 2)*
+- [x] Capa de Ruido con probabilidad configurable *(Persona 2)*
+- [x] Capa de Transmisión con sockets *(Persona 2)*
+- [x] Gráficas y reporte final *(Persona 2)* — ver [`docs/REPORTE.md`](docs/REPORTE.md)
 
 ## Arquitectura
 
@@ -45,12 +45,13 @@ no confiable, con algoritmos de detección y corrección de errores.
   ├──────────────────────┤                     ├──────────────────────┤
   │ ENLACE               │                     │ ENLACE               │
   │ calcular_integridad  │                     │ verificar_integridad │
-  │                      │                     │ corregir_mensaje     │
+  │ (Hamming | CRC-32)   │                     │ corregir_mensaje     │
   ├──────────────────────┤                     └──────────────────────┘
   │ RUIDO                │                                ▲
   │ aplicar_ruido        │                                │
+  │ (bit-flip prob.)     │                                │
   ├──────────────────────┤                     ┌──────────────────────┐
-  │ TRANSMISIÓN          │ ──────────────────► │ TRANSMISIÓN          │
+  │ TRANSMISIÓN          │ ───── socket TCP ──► │ TRANSMISIÓN          │
   │ enviar_informacion   │                     │ recibir_informacion  │
   └──────────────────────┘                     └──────────────────────┘
 ```
@@ -62,18 +63,21 @@ Lab2-Redes/
 ├── emisor/                     # C++
 │   ├── Makefile
 │   ├── include/                # headers, uno por capa
-│   └── src/                    # implementaciones
+│   └── src/                    # implementaciones (hamming.cpp, crc32.cpp, ...)
 ├── receptor/                   # Python
 │   ├── main.py
-│   ├── capas/                  # una capa por módulo
-│   ├── algoritmos/             # hamming.py (+ crc32.py, Persona 2)
-│   └── pruebas/                # pruebas unitarias
+│   ├── capas/                  # una capa por módulo (transmision.py = sockets)
+│   ├── algoritmos/             # hamming.py, crc32.py
+│   └── pruebas/                # pruebas unitarias (test_hamming.py, test_crc32.py)
 ├── herramientas/
-│   └── flip_bit.py             # invierte bits a mano para las pruebas
+│   ├── flip_bit.py             # invierte bits a mano (util para pruebas manuales)
+│   └── simulacion.py           # Monte Carlo: genera docs/graficas/*
 ├── docs/
-│   ├── PRUEBAS_FASE1.md        # bitácora de las pruebas manuales
-│   └── PROTOCOLO.md            # formato de trama propuesto para sockets
-├── NOTAS.md                    # traspaso Persona 1 → Persona 2
+│   ├── PRUEBAS_FASE1.md        # bitácora de las pruebas manuales (Fase 1)
+│   ├── PRUEBAS_FASE2.md        # las mismas pruebas por socket real + CRC-32
+│   ├── PROTOCOLO.md            # formato de trama usado por la capa de Transmisión
+│   ├── REPORTE.md              # reporte final: análisis, gráficas, comparación
+│   └── graficas/               # PNG + CSV generados por herramientas/simulacion.py
 └── README.md
 ```
 
@@ -86,30 +90,41 @@ cd emisor
 make
 ```
 
-### Enviar un mensaje
+La trama viaja por un **socket TCP real**: el receptor debe estar
+escuchando antes de correr el emisor.
+
+### 1. Levantar el receptor (queda escuchando)
 
 ```bash
+cd receptor
+python3 main.py --continuo --verboso
+```
+
+### 2. Enviar un mensaje (en otra terminal)
+
+```bash
+cd emisor
+
 # Interactivo
 ./emisor
 
 # No interactivo
 ./emisor --texto "Hola" --algoritmo hamming --bloque 8 --tasa 0
+./emisor --texto "Hola" --algoritmo crc32 --tasa 0.02
 
-# Solo la trama, para tuberías
-./emisor --texto "Hola" --solo-trama
+# Con ruido probabilistico (bit-flip independiente por bit)
+./emisor --texto "Hola" --algoritmo hamming --tasa 0.05
+
+# Con errores forzados en posiciones exactas (reproducible, para demos)
+./emisor --texto "Hola" --algoritmo hamming --forzar-errores "3,5"
+
+# Host/puerto alternativos
+./emisor --texto "Hola" --host 127.0.0.1 --puerto 6000
 ```
 
-### Recibir un mensaje
-
-```bash
-cd receptor
-
-# Pegando la trama a mano
-python3 main.py --algoritmo hamming --bloque 8
-
-# Por tubería (prueba end-to-end en un solo comando)
-../emisor/emisor --texto "Hola" --solo-trama | python3 main.py --bloque 8
-```
+El algoritmo y el tamaño de bloque viajan dentro del mensaje (protocolo en
+[`docs/PROTOCOLO.md`](docs/PROTOCOLO.md)), así que el receptor no necesita
+que se le indiquen a mano — a diferencia de la Fase 1.
 
 ### Correr las pruebas unitarias
 
@@ -118,7 +133,16 @@ cd receptor
 python3 -m unittest discover -s pruebas -v
 ```
 
-## Algoritmo implementado en la Fase 1: Código de Hamming
+### Generar las gráficas del reporte
+
+```bash
+python3 herramientas/simulacion.py
+# genera docs/graficas/*.png y *.csv
+```
+
+## Algoritmos implementados
+
+### Fase 1 — Código de Hamming (corrección)
 
 Corrección de un error por bloque (SEC, *Single Error Correction*).
 
@@ -133,3 +157,34 @@ Corrección de un error por bloque (SEC, *Single Error Correction*).
   el padding.
 
 **Importante:** el emisor y el receptor deben usar el mismo `--bloque`.
+
+### Fase 2 — CRC-32 (detección)
+
+Mismo polinomio que usa Ethernet y zlib (`0xEDB88320` reflejado), implementado
+a mano en `emisor/src/crc32.cpp` (bit a bit, sin tabla) y verificado en el
+receptor contra la librería estándar de Python (`zlib.crc32`).
+
+- Se calculan 32 bits de CRC sobre el mensaje completo y se **concatenan al
+  final** (no se intercalan ni se divide en bloques, a diferencia de Hamming).
+- **No corrige nada**: si el CRC recalculado no coincide con el recibido, la
+  trama entera se descarta.
+- El overhead es **fijo en bits absolutos** (siempre 32), por lo que el
+  overhead relativo cae con mensajes más largos (ver gráfica en
+  [`docs/REPORTE.md`](docs/REPORTE.md)).
+
+### Capa de Ruido
+
+`ruido::aplicar_ruido(trama, tasa_error)` invierte cada bit de la trama de
+forma independiente con probabilidad `tasa_error` (0 = canal ideal). También
+existe `ruido::forzar_errores(trama, posiciones)`, que invierte bits en
+posiciones exactas — no es parte del modelo de ruido, sirve para reproducir
+de forma determinista los escenarios de prueba (ver `--forzar-errores` más
+arriba y [`docs/PRUEBAS_FASE2.md`](docs/PRUEBAS_FASE2.md)).
+
+### Capa de Transmisión
+
+Socket TCP: el emisor (C++, cliente) se conecta al receptor (Python,
+servidor) y envía una línea JSON terminada en `\n` con el formato descrito en
+[`docs/PROTOCOLO.md`](docs/PROTOCOLO.md). El receptor siempre está
+escuchando (`--continuo` para atender varias tramas sin reiniciar el
+proceso).
