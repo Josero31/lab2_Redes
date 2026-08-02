@@ -11,9 +11,9 @@
  * informacion de integridad con el algoritmo indicado y la concatena
  * (o intercala, en el caso de Hamming) al mensaje original.
  *
- *       1. crear emisor/include/crc32.hpp + emisor/src/crc32.cpp
- *       2. agregar el caso "crc32" en calcular_integridad()
- *     No es necesario tocar ninguna otra capa.
+ * Algoritmos soportados:
+ *   - "hamming": corrige 1 error por bloque (ver hamming.hpp).
+ *   - "crc32"  : detecta errores, no corrige (ver crc32.hpp).
  */
 namespace enlace {
 

@@ -6,16 +6,15 @@ Recibe la trama del medio, recalcula la informacion de integridad, la compara
 contra la que traia el emisor y decide si hay error, si se puede corregir, o
 si la trama debe descartarse.
 
->>> PERSONA 2: para agregar CRC-32 basta con:
-      1. crear receptor/algoritmos/crc32.py con verificar(trama)
-      2. agregar la rama "crc32" en verificar_integridad()
-    No es necesario tocar ninguna otra capa.
+Algoritmos soportados:
+  - "hamming": corrige 1 error por bloque.
+  - "crc32"  : detecta errores, no corrige (se descarta la trama completa).
 """
 
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from algoritmos import hamming
+from algoritmos import hamming, crc32
 
 
 @dataclass
@@ -33,12 +32,19 @@ def verificar_integridad(trama: str, algoritmo: str,
         estado, datos, bloques = hamming.verificar(trama, tam_bloque)
         return corregir_mensaje(estado, datos, bloques, tam_bloque)
 
-    # >>> PERSONA 2:
-    # if algoritmo == "crc32":
-    #     ok, datos = crc32.verificar(trama)
-    #     return ResultadoEnlace("sin_errores" if ok else "no_corregible",
-    #                            datos if ok else None,
-    #                            "CRC coincide" if ok else "CRC no coincide")
+    if algoritmo == "crc32":
+        ok, datos = crc32.verificar(trama)
+        if ok:
+            return ResultadoEnlace(
+                "sin_errores", datos,
+                "CRC-32 recalculado coincide con el recibido: la trama llego integra."
+            )
+        return ResultadoEnlace(
+            "no_corregible", None,
+            "CRC-32 recalculado NO coincide con el recibido: se detecto al "
+            "menos un error. CRC-32 no corrige, solo detecta; la trama "
+            "completa se descarta."
+        )
 
     raise ValueError(f"Algoritmo no soportado todavia: {algoritmo}")
 
